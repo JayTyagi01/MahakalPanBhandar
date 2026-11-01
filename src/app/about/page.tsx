@@ -1,0 +1,11 @@
+import Image from "next/image";
+import Link from "next/link";
+import { Icon } from "@/components/ui-icon";
+
+export default function AboutPage() {
+  return <div className="about-page">
+    <section className="about-hero content-width"><div><span className="eyebrow">A tradition worth sharing</span><h1>Some things just taste like <em>home.</em></h1><p>Mahakal Pan Bhandar brings together the flavours, little rituals and warm hospitality that make sharing a paan feel like coming home.</p><Link className="button button--wine" href="/shop">Meet your new favourite <Icon name="arrowUpRight" size={17} /></Link></div><div className="about-hero-image"><Image src="/exported-images/hero-paan/hero-paan.webp" alt="A traditional paan prepared with care" width={1064} height={680} priority /></div></section>
+    <section className="about-story content-width"><div className="about-story-image"><Image src="/exported-images/special-banarasi-paan/special-banarasi-paan.webp" alt="Freshly folded Banarasi paan" width={760} height={540} /></div><div><span className="eyebrow">Made fresh, shared with love</span><h2>A small moment.<br />A lovely tradition.</h2><p>We believe the best flavours are the ones that bring people closer. A familiar taste after a meal, a sweet little welcome for a guest, a gift that says “I thought of you.” These are the everyday moments we fold into every order.</p><p>From classic meetha paan to joyful new flavours, everything is thoughtfully made with carefully chosen ingredients and a little extra care.</p><Link className="text-link" href="/contact">Come say hello <Icon name="arrowUpRight" size={14} /></Link></div></section>
+    <section className="about-values"><div className="content-width"><span className="eyebrow">The little things matter</span><h2>Our promise, in every bite.</h2><div className="about-value-grid"><article><Icon name="leaf" size={24} /><h3>Made with care</h3><p>Thoughtful ingredients and a fresh fold, every time.</p></article><article><Icon name="heart" size={24} /><h3>Rooted in tradition</h3><p>Old favourites, lovingly carried into today.</p></article><article><Icon name="gift" size={24} /><h3>Meant to be shared</h3><p>A little sweetness for your table and the people around it.</p></article></div></div></section>
+  </div>;
+}
