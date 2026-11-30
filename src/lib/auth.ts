@@ -1,8 +1,8 @@
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
-import nodemailer from "nodemailer";
 import { cookies } from "next/headers";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { getDatabase } from "./db";
+import { sendEmail } from "./email";
 
 const sessionCookie = "mahakal_session";
 const otpLifetimeMinutes = 10;
@@ -31,20 +31,6 @@ export function isAllowedAdmin(email: string) {
 
 export function hasConfiguredAdmins() {
   return adminEmails().size > 0;
-}
-
-function createTransport() {
-  const { SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
-  const port = Number(process.env.SMTP_PORT || 587);
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !SMTP_FROM || !Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error("SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM must be configured.");
-  }
-  return nodemailer.createTransport({
-    host: SMTP_HOST,
-    port,
-    secure: port === 465,
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
-  });
 }
 
 export async function sendLoginCode(email: string, name: string | null, role: AuthRole, purpose: AuthPurpose) {
@@ -86,8 +72,7 @@ export async function sendLoginCode(email: string, name: string | null, role: Au
   }
 
   try {
-    await createTransport().sendMail({
-      from: process.env.SMTP_FROM,
+    await sendEmail({
       to: email,
       subject: "Your Mahakal Pan Bhandar sign-in code",
       text: `Your verification code is ${code}. It expires in ${otpLifetimeMinutes} minutes. If you did not request this, you can ignore this email.`,

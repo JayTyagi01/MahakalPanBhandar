@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { placeOrder } from "@/lib/store";
+import { createCheckoutSession, failCheckoutSession, placeOrder, setCheckoutProviderOrderId } from "@/lib/store";
+import { createRazorpayOrder, getPaymentProvider } from "@/lib/payments";
+import type { Order } from "@/lib/catalog";
+import { sendOrderCreatedNotifications } from "@/lib/order-notifications";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,12 +20,15 @@ export async function POST(request: Request) {
   const name = text(body.name);
   const phone = text(body.phone).replace(/\s+/g, "");
   const email = text(body.email);
+  const paymentMethod = body.paymentMethod === undefined ? "cod" : body.paymentMethod;
+  const allowedPaymentMethods: Order["paymentMethod"][] = ["cod", "razorpay", "upi"];
   const address = text(body.address);
   const city = text(body.city);
   const pincode = text(body.pincode);
   if (name.length < 2 || name.length > 100 || !/^[6-9]\d{9}$/.test(phone)
     || address.length < 8 || address.length > 300 || city.length < 2 || city.length > 80
-    || !/^\d{6}$/.test(pincode) || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    || !/^\d{6}$/.test(pincode) || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    || !allowedPaymentMethods.includes(paymentMethod as Order["paymentMethod"])) {
     return NextResponse.json({ error: "Please enter a valid name, Indian mobile number and complete delivery address." }, { status: 400 });
   }
 
@@ -52,17 +58,51 @@ export async function POST(request: Request) {
     expectedPrices[productId] = expectedPrice;
   }
 
+  const paymentProvider = paymentMethod === "cod" ? null : getPaymentProvider(paymentMethod as Order["paymentMethod"]);
+  if (paymentMethod !== "cod" && !paymentProvider) {
+    return NextResponse.json({ error: "That payment method is not configured yet. Please choose another method." }, { status: 503 });
+  }
+
+  let checkoutSessionId: string | undefined;
   try {
-    const order = await placeOrder({
+    const checkoutInput = {
       customer: { name, phone, email: email.toLowerCase(), address, city, pincode },
       items: [...requestedItems].map(([productId, quantity]) => ({ productId, quantity })),
       expectedPrices,
+      ageConfirmed: body.ageConfirmed === true,
+    };
+    if (paymentMethod === "cod") {
+      const order = await placeOrder({ ...checkoutInput, paymentMethod: "cod" });
+      await sendOrderCreatedNotifications(order);
+      return NextResponse.json({ order }, { status: 201 });
+    }
+    if (!paymentProvider) {
+      return NextResponse.json({ error: "That payment method is not configured yet. Please choose another method." }, { status: 503 });
+    }
+
+    const session = await createCheckoutSession({
+      ...checkoutInput,
+      paymentMethod: paymentMethod as "razorpay" | "upi",
     });
-    return NextResponse.json({ order }, { status: 201 });
+    checkoutSessionId = session.id;
+    const checkout = await createRazorpayOrder({ receiptId: session.id, total: session.total });
+    await setCheckoutProviderOrderId(session.id, checkout.gatewayOrderId);
+    return NextResponse.json({
+      checkout: { provider: "razorpay", sessionId: session.id, ...checkout },
+    }, { status: 201 });
   } catch (error) {
+    if (checkoutSessionId) {
+      try {
+        await failCheckoutSession(checkoutSessionId);
+      } catch (failureError) {
+        console.error("Could not release stock after checkout setup failed.", failureError);
+      }
+    }
     const message = error instanceof Error ? error.message : "We couldn’t place that order.";
-    const conflict = message.includes("no longer available") || message.includes("price has changed");
-    if (!conflict) console.error("Could not place cash-on-delivery order.", error);
-    return NextResponse.json({ error: message }, { status: conflict ? 409 : 500 });
+    const conflict = message.includes("no longer available") || message.includes("price has changed")
+      || message.includes("Cash on delivery is unavailable");
+    const invalidAgeConfirmation = message.includes("confirm that you meet the age requirement");
+    if (!conflict && !invalidAgeConfirmation) console.error("Could not start checkout.", error);
+    return NextResponse.json({ error: message }, { status: conflict ? 409 : invalidAgeConfirmation ? 400 : 500 });
   }
 }

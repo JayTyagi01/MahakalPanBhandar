@@ -13,9 +13,11 @@ type StorefrontContextValue = {
   cart: CartLine[];
   lastOrder: Order | null;
   customer: CustomerIdentity | null;
+  ageConfirmed: boolean;
   refreshCustomer: () => Promise<void>;
   setLastOrder: (order: Order) => void;
   addToCart: (product: Product, quantity?: number) => void;
+  requestAgeConfirmation: (product: Product) => void;
   changeQuantity: (id: string, quantity: number) => void;
   removeFromCart: (id: string) => void;
   clearCart: () => void;
@@ -25,6 +27,7 @@ type StorefrontContextValue = {
 const StorefrontContext = createContext<StorefrontContextValue | null>(null);
 const cartKey = "mahakal-cart";
 const cartListeners = new Set<() => void>();
+const ageListeners = new Set<() => void>();
 const wishlistListeners = new Set<() => void>();
 let savedWishlist: string[] = [];
 let wishlistLoaded = false;
@@ -42,6 +45,24 @@ function subscribeToCart(callback: () => void) {
     cartListeners.delete(callback);
     window.removeEventListener("storage", callback);
   };
+}
+
+function ageSnapshot() {
+  return typeof window !== "undefined" && sessionStorage.getItem("mahakal-age-confirmed") === "yes";
+}
+
+function subscribeToAge(callback: () => void) {
+  ageListeners.add(callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    ageListeners.delete(callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
+function confirmStoredAge() {
+  sessionStorage.setItem("mahakal-age-confirmed", "yes");
+  ageListeners.forEach((listener) => listener());
 }
 
 function updateStoredCart(update: (current: CartLine[]) => CartLine[]) {
@@ -101,6 +122,8 @@ export function StorefrontProvider({ children }: { children: React.ReactNode }) 
   const savedCart = useSyncExternalStore(subscribeToCart, cartSnapshot, () => "[]");
   const [lastOrder, setLastOrder] = useState<Order | null>(null);
   const [customer, setCustomer] = useState<CustomerIdentity | null>(null);
+  const ageConfirmed = useSyncExternalStore(subscribeToAge, ageSnapshot, () => false);
+  const [agePrompt, setAgePrompt] = useState<{ product: Product; quantity: number; addAfterConfirm: boolean } | null>(null);
   const cart = useMemo(() => {
     try {
       return JSON.parse(savedCart) as CartLine[];
@@ -108,6 +131,11 @@ export function StorefrontProvider({ children }: { children: React.ReactNode }) 
       return [];
     }
   }, [savedCart]);
+
+  const restrictedCartProduct = cart.find((line) => line.product.ageRestricted)?.product;
+  const activeAgePrompt = agePrompt ?? (!ageConfirmed && restrictedCartProduct
+    ? { product: restrictedCartProduct, quantity: 0, addAfterConfirm: false }
+    : null);
 
   const refreshCustomer = useCallback(async () => {
     try {
@@ -137,13 +165,8 @@ export function StorefrontProvider({ children }: { children: React.ReactNode }) 
     return () => { active = false; };
   }, []);
 
-  const value = useMemo<StorefrontContextValue>(() => ({
-    cart,
-    lastOrder,
-    customer,
-    refreshCustomer,
-    setLastOrder,
-    addToCart: (product, quantity = 1) => updateStoredCart((current) => {
+  const addProductToCart = useCallback((product: Product, quantity: number) => {
+    updateStoredCart((current) => {
       const maxQuantity = Math.min(20, product.stock);
       if (maxQuantity < 1) return current;
       const existing = current.find((line) => line.product.id === product.id);
@@ -152,17 +175,64 @@ export function StorefrontProvider({ children }: { children: React.ReactNode }) 
           ? { ...line, quantity: Math.min(maxQuantity, line.quantity + quantity) }
           : line)
         : [...current, { product, quantity: Math.min(maxQuantity, Math.max(1, quantity)) }];
-    }),
-    changeQuantity: (id, quantity) => updateStoredCart((current) =>
-      quantity < 1 ? current.filter((line) => line.product.id !== id)
-        : current.map((line) => line.product.id === id ? { ...line, quantity: Math.min(20, line.product.stock, quantity) } : line)),
-    removeFromCart: (id) => updateStoredCart((current) => current.filter((line) => line.product.id !== id)),
-    clearCart: () => updateStoredCart(() => []),
+    });
+  }, []);
+  const addToCart = useCallback((product: Product, quantity = 1) => {
+    if (product.ageRestricted && !ageConfirmed) {
+      setAgePrompt({ product, quantity, addAfterConfirm: true });
+      return;
+    }
+    addProductToCart(product, quantity);
+  }, [addProductToCart, ageConfirmed]);
+  const requestAgeConfirmation = useCallback((product: Product) => {
+    if (product.ageRestricted && !ageConfirmed) setAgePrompt({ product, quantity: 0, addAfterConfirm: false });
+  }, [ageConfirmed]);
+  const changeQuantity = useCallback((id: string, quantity: number) => updateStoredCart((current) =>
+    quantity < 1 ? current.filter((line) => line.product.id !== id)
+      : current.map((line) => line.product.id === id ? { ...line, quantity: Math.min(20, line.product.stock, quantity) } : line)), []);
+  const removeFromCart = useCallback((id: string) => updateStoredCart((current) => current.filter((line) => line.product.id !== id)), []);
+  const clearCart = useCallback(() => updateStoredCart(() => []), []);
+
+  const value = useMemo<StorefrontContextValue>(() => ({
+    cart,
+    lastOrder,
+    customer,
+    ageConfirmed,
+    refreshCustomer,
+    setLastOrder,
+    addToCart,
+    requestAgeConfirmation,
+    changeQuantity,
+    removeFromCart,
+    clearCart,
     cartCount: cart.reduce((total, line) => total + line.quantity, 0),
     cartTotal: cart.reduce((total, line) => total + line.product.price * line.quantity, 0),
-  }), [cart, customer, lastOrder, refreshCustomer]);
+  }), [addToCart, ageConfirmed, cart, changeQuantity, clearCart, customer, lastOrder, refreshCustomer, removeFromCart, requestAgeConfirmation]);
 
-  return <StorefrontContext.Provider value={value}>{children}</StorefrontContext.Provider>;
+  function confirmAge() {
+    confirmStoredAge();
+    if (activeAgePrompt?.addAfterConfirm) {
+      addProductToCart(activeAgePrompt.product, activeAgePrompt.quantity);
+    }
+    setAgePrompt(null);
+  }
+
+  return (
+    <StorefrontContext.Provider value={value}>
+      {children}
+      {activeAgePrompt && <div className="age-gate-backdrop">
+        <section className="age-gate-dialog" role="dialog" aria-modal="true" aria-labelledby="age-gate-title">
+          <span className="age-gate-mark"><Icon name="shield" size={23} /></span>
+          <span className="eyebrow">A quick check before you continue</span>
+          <h2 id="age-gate-title">Age-restricted product</h2>
+          <p><strong>{activeAgePrompt.product.name}</strong> is marked for adults. Please confirm that you are 18 years of age or older to view or add this product.</p>
+          <button className="button button--wine age-gate-confirm" onClick={confirmAge}>Yes, I’m 18 or older</button>
+          <button className="age-gate-decline" onClick={() => setAgePrompt(null)}>I’m under 18 — go back</button>
+          <small>This is a self-declaration and does not replace legally required age verification.</small>
+        </section>
+      </div>}
+    </StorefrontContext.Provider>
+  );
 }
 
 export function useStorefront() {
@@ -186,7 +256,7 @@ export function SiteHeader() {
     <header className="site-header">
       <div className="topline">
         <div className="topline-inner">
-          <span><Icon name="sparkles" size={13} /> Authentic taste</span><span><Icon name="truck" size={13} /> Pan India delivery</span><span><Icon name="shield" size={13} /> Secure COD</span>
+          <span><Icon name="sparkles" size={13} /> Authentic taste</span><span><Icon name="truck" size={13} /> Pan India delivery</span><span><Icon name="shield" size={13} /> Secure checkout</span>
           <Link href="/track-order">Track your order <Icon name="arrowUpRight" size={14} /></Link>
         </div>
       </div>
@@ -221,7 +291,7 @@ export function SiteFooter() {
       <div className="trust-strip">
         <div><Icon name="leaf" size={23} /><p><strong>Made with care</strong><small>Quality ingredients</small></p></div>
         <div><Icon name="truck" size={23} /><p><strong>Pan India delivery</strong><small>To your doorstep</small></p></div>
-        <div><Icon name="bag" size={23} /><p><strong>Cash on delivery</strong><small>Pay when it arrives</small></p></div>
+        <div><Icon name="bag" size={23} /><p><strong>Flexible payment</strong><small>COD, UPI and online checkout</small></p></div>
         <div><Icon name="circleHelp" size={23} /><p><strong>Here to help</strong><small>Friendly support</small></p></div>
       </div>
       <footer className="site-footer">
@@ -238,8 +308,10 @@ export function SiteFooter() {
 }
 
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
-  const { addToCart } = useStorefront();
+  const { cart, addToCart, changeQuantity } = useStorefront();
   const { isSaved, toggleSaved } = useWishlist();
+  const cartQuantity = cart.find((line) => line.product.id === product.id)?.quantity ?? 0;
+  const maxQuantity = Math.min(20, product.stock);
   return (
     <article className={`product-card${index % 2 ? " product-card--offset" : ""}`}>
       <Link href={`/products/${product.slug}`} className="product-card-image">
@@ -251,7 +323,13 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
         <div className="product-meta">{product.categoryLabel} <span>·</span> {product.weight}</div>
         <Link href={`/products/${product.slug}`} className="product-name">{product.name}</Link>
         <p>{product.description}</p>
-        <div className="product-card-bottom"><strong>₹{product.price}</strong><button className="add-button" disabled={!product.stock} onClick={() => addToCart(product)}>{product.stock ? <>Add <Icon name="plus" size={15} /></> : "Sold out"}</button></div>
+        <div className="product-card-bottom"><strong>₹{product.price}</strong>{cartQuantity > 0
+          ? <div className="quantity-picker quantity-picker--card">
+            <button type="button" onClick={() => changeQuantity(product.id, cartQuantity - 1)} aria-label={cartQuantity === 1 ? `Remove ${product.name} from bag` : `Decrease ${product.name} quantity`}><Icon name="minus" size={13} /></button>
+            <span aria-live="polite">{cartQuantity}</span>
+            <button type="button" disabled={cartQuantity >= maxQuantity} onClick={() => changeQuantity(product.id, cartQuantity + 1)} aria-label={`Increase ${product.name} quantity`}><Icon name="plus" size={13} /></button>
+          </div>
+          : <button className="add-button" disabled={!product.stock} onClick={() => addToCart(product)}>{product.stock ? <>Add <Icon name="plus" size={15} /></> : "Sold out"}</button>}</div>
       </div>
     </article>
   );

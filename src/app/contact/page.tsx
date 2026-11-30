@@ -5,9 +5,9 @@ import { useState } from "react";
 import { Icon } from "@/components/ui-icon";
 
 const questions = [
-  { question: "How will I know my order is confirmed?", answer: "We’ll give you a call on the number you share at checkout to confirm your COD order and delivery details." },
+  { question: "How will I know my order is confirmed?", answer: "We’ll use the contact details you share at checkout for order updates and delivery details. Online payments are confirmed after the payment provider verifies them." },
   { question: "When will my order arrive?", answer: "Our team will confirm the delivery estimate with you. You can also use your order reference and mobile number on the Track Order page." },
-  { question: "How do I pay?", answer: "Right now, we keep things simple: pay in cash when your order arrives. We don’t collect online payments." },
+  { question: "How do I pay?", answer: "Choose cash on delivery or an enabled Razorpay or UPI option at checkout. Online options appear when the shop has configured its payment provider." },
   { question: "Can I change or cancel an order?", answer: "Reach out as soon as you can with your order reference. We’ll do our best to help before it has shipped." },
 ];
 

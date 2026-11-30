@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   },
   description: "Discover freshly folded paan, traditional mouth fresheners and thoughtful festive gifts from Mahakal Pan Bhandar.",
   icons: {
-    icon: "/icon.svg",
+    icon: "/assets/brand-identity.png",
     apple: "/exported-images/brand-icon/brand-icon.png",
   },
 };

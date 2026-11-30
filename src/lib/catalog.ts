@@ -11,6 +11,9 @@ export type Product = {
   badge?: string;
   featured: boolean;
   stock: number;
+  ageRestricted: boolean;
+  codAvailable: boolean;
+  categoryCodAvailable: boolean;
 };
 
 export type OrderItem = {
@@ -35,9 +38,18 @@ export type Order = {
   subtotal: number;
   shipping: number;
   total: number;
-  paymentMethod: "cod";
+  paymentMethod: "cod" | "razorpay" | "upi";
+  paymentStatus: "not_required" | "pending" | "paid" | "failed";
+  paymentProvider?: "razorpay";
   status: "pending" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
   createdAt: string;
+};
+
+export type Category = {
+  slug: string;
+  name: string;
+  image: string;
+  codAvailable: boolean;
 };
 
 export const initialProducts: Product[] = [
@@ -54,6 +66,9 @@ export const initialProducts: Product[] = [
     badge: "Bestseller",
     featured: true,
     stock: 48,
+    ageRestricted: false,
+    codAvailable: true,
+    categoryCodAvailable: true,
   },
   {
     id: "special-banarasi-paan",
@@ -68,6 +83,9 @@ export const initialProducts: Product[] = [
     badge: "Customer favourite",
     featured: true,
     stock: 36,
+    ageRestricted: false,
+    codAvailable: true,
+    categoryCodAvailable: true,
   },
   {
     id: "chocolate-paan",
@@ -81,6 +99,9 @@ export const initialProducts: Product[] = [
     image: "/exported-images/chocolate-paan/chocolate-paan.webp",
     featured: true,
     stock: 24,
+    ageRestricted: false,
+    codAvailable: true,
+    categoryCodAvailable: true,
   },
   {
     id: "kesar-paan",
@@ -95,6 +116,9 @@ export const initialProducts: Product[] = [
     badge: "Premium",
     featured: true,
     stock: 20,
+    ageRestricted: false,
+    codAvailable: true,
+    categoryCodAvailable: true,
   },
   {
     id: "mukhwas-200g",
@@ -108,6 +132,9 @@ export const initialProducts: Product[] = [
     image: "/exported-images/mukhwas/mukhwas.webp",
     featured: true,
     stock: 42,
+    ageRestricted: false,
+    codAvailable: true,
+    categoryCodAvailable: true,
   },
   {
     id: "mahalak-gift-box",
@@ -122,14 +149,17 @@ export const initialProducts: Product[] = [
     badge: "Made for gifting",
     featured: true,
     stock: 16,
+    ageRestricted: false,
+    codAvailable: true,
+    categoryCodAvailable: true,
   },
 ];
 
-export const categories = [
-  { slug: "classic-paan", name: "Classic Paan", image: "/exported-images/cat-classic/cat-classic.webp" },
-  { slug: "special-paan", name: "Special Paan", image: "/exported-images/cat-special/cat-special.webp" },
-  { slug: "flavoured-paan", name: "Flavoured Paan", image: "/exported-images/cat-flavoured/cat-flavoured.webp" },
-  { slug: "mukhwas", name: "Mouth Fresheners", image: "/exported-images/cat-mukhwas/cat-mukhwas.webp" },
-  { slug: "accessories", name: "Paan Accessories", image: "/exported-images/cat-accessories/cat-accessories.webp" },
-  { slug: "gift-packs", name: "Gift Packs", image: "/exported-images/cat-gifts/cat-gifts.webp" },
+export const categories: Category[] = [
+  { slug: "classic-paan", name: "Classic Paan", image: "/exported-images/cat-classic/cat-classic.webp", codAvailable: true },
+  { slug: "special-paan", name: "Special Paan", image: "/exported-images/cat-special/cat-special.webp", codAvailable: true },
+  { slug: "flavoured-paan", name: "Flavoured Paan", image: "/exported-images/cat-flavoured/cat-flavoured.webp", codAvailable: true },
+  { slug: "mukhwas", name: "Mouth Fresheners", image: "/exported-images/cat-mukhwas/cat-mukhwas.webp", codAvailable: true },
+  { slug: "accessories", name: "Paan Accessories", image: "/exported-images/cat-accessories/cat-accessories.webp", codAvailable: true },
+  { slug: "gift-packs", name: "Gift Packs", image: "/exported-images/cat-gifts/cat-gifts.webp", codAvailable: true },
 ];

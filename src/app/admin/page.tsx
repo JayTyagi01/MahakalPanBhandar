@@ -3,14 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import type { FormEvent } from "react";
-import type { Order, Product } from "@/lib/catalog";
+import type { Category, Order, Product } from "@/lib/catalog";
 import { categories, initialProducts } from "@/lib/catalog";
 import { Icon } from "@/components/ui-icon";
 
-type Dashboard = { orders: Order[]; products: Product[] };
+type Dashboard = { orders: Order[]; products: Product[]; categories: Category[] };
 type Status = Order["status"];
-type Section = "overview" | "orders" | "products";
-type ProductDraft = Omit<Product, "id" | "slug">;
+type Section = "overview" | "orders" | "products" | "categories";
+type ProductDraft = Omit<Product, "id" | "slug" | "categoryCodAvailable">;
 const statuses: Status[] = ["pending", "confirmed", "packed", "shipped", "delivered", "cancelled"];
 const imageOptions = [...new Map(initialProducts.map((product) => [product.image, product])).values()];
 const emptyProduct: ProductDraft = {
@@ -24,6 +24,8 @@ const emptyProduct: ProductDraft = {
   badge: "",
   featured: false,
   stock: 0,
+  ageRestricted: false,
+  codAvailable: true,
 };
 
 const money = (amount: number) => `₹${amount.toLocaleString("en-IN")}`;
@@ -31,6 +33,13 @@ const date = (value: string) => new Date(value).toLocaleDateString("en-IN", { da
 
 function statusLabel(status: Status) {
   return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function paymentLabel(order: Order) {
+  const method = order.paymentMethod === "cod" ? "Cash on delivery"
+    : order.paymentMethod === "upi" ? "UPI" : "Razorpay";
+  return order.paymentStatus === "paid" ? `${method} - paid`
+    : order.paymentMethod === "cod" ? method : `${method} - payment pending`;
 }
 
 export default function AdminPage() {
@@ -49,6 +58,12 @@ export default function AdminPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [productDraft, setProductDraft] = useState<ProductDraft>(emptyProduct);
   const [productModalOpen, setProductModalOpen] = useState(false);
+  const [productImageFile, setProductImageFile] = useState<File | null>(null);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
+  const [categoryCodAvailable, setCategoryCodAvailable] = useState(true);
 
   async function loadDashboard() {
     try {
@@ -121,12 +136,17 @@ export default function AdminPage() {
     const id = editingProduct?.id;
     setSaving(id || "new-product");
     try {
+      const payload = {
+        action: "product",
+        ...(id ? { id } : {}),
+        product: productDraft,
+      };
+      const formData = new FormData();
+      formData.set("payload", JSON.stringify(payload));
+      if (productImageFile) formData.set("imageFile", productImageFile);
       const response = await fetch("/api/admin", {
         method: id ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(id
-          ? { action: "product", id, product: productDraft }
-          : { action: "product", product: productDraft }),
+        body: formData,
       });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "The product could not be saved.");
@@ -134,6 +154,66 @@ export default function AdminPage() {
       await loadDashboard();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "The product could not be saved.");
+    } finally {
+      setSaving("");
+    }
+  }
+
+  async function saveCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    const categoryId = editingCategory?.slug || "new-category";
+    setSaving(categoryId);
+    try {
+      const formData = new FormData();
+      formData.set("name", categoryName);
+      formData.set("codAvailable", String(categoryCodAvailable));
+      if (categoryImageFile) formData.set("imageFile", categoryImageFile);
+      const response = await fetch(
+        editingCategory ? `/api/admin/categories/${encodeURIComponent(editingCategory.slug)}` : "/api/admin/categories",
+        { method: editingCategory ? "PATCH" : "POST", body: formData },
+      );
+      const data = await response.json() as { category?: Category; error?: string };
+      if (!response.ok || !data.category) throw new Error(data.error || "The category could not be saved.");
+      setDashboard((current) => current ? {
+        ...current,
+        categories: current.categories.some((category) => category.slug === data.category!.slug)
+          ? current.categories.map((category) => category.slug === data.category!.slug ? data.category! : category)
+          : [...current.categories, data.category!],
+      } : current);
+      setCategoryModalOpen(false);
+      setEditingCategory(null);
+      setCategoryName("");
+      setCategoryImageFile(null);
+      setCategoryCodAvailable(true);
+      await loadDashboard();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "The category could not be saved.");
+    } finally {
+      setSaving("");
+    }
+  }
+
+  async function removeCategory(category: Category) {
+    const productCount = dashboard?.products.filter((product) => product.category === category.slug).length ?? 0;
+    if (productCount) {
+      setError("Remove or reassign this category’s products before deleting it.");
+      return;
+    }
+    if ((dashboard?.categories.length ?? 0) <= 1) {
+      setError("At least one category must remain.");
+      return;
+    }
+    if (!window.confirm(`Delete the "${category.name}" category?`)) return;
+    setError("");
+    setSaving(category.slug);
+    try {
+      const response = await fetch(`/api/admin/categories/${encodeURIComponent(category.slug)}`, { method: "DELETE" });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "The category could not be deleted.");
+      await loadDashboard();
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "The category could not be deleted.");
     } finally {
       setSaving("");
     }
@@ -209,6 +289,7 @@ export default function AdminPage() {
   function startProductEdit(product?: Product) {
     setError("");
     setEditingProduct(product ?? null);
+    setProductImageFile(null);
     setProductDraft(product ? {
       name: product.name,
       category: product.category,
@@ -220,8 +301,23 @@ export default function AdminPage() {
       badge: product.badge ?? "",
       featured: product.featured,
       stock: product.stock,
-    } : { ...emptyProduct });
+      ageRestricted: product.ageRestricted,
+      codAvailable: product.codAvailable,
+    } : {
+      ...emptyProduct,
+      category: dashboard?.categories[0]?.slug ?? "",
+      categoryLabel: dashboard?.categories[0]?.name ?? "",
+    });
     setProductModalOpen(true);
+  }
+
+  function startCategoryEdit(category?: Category) {
+    setError("");
+    setEditingCategory(category ?? null);
+    setCategoryName(category?.name ?? "");
+    setCategoryImageFile(null);
+    setCategoryCodAvailable(category?.codAvailable ?? true);
+    setCategoryModalOpen(true);
   }
 
   return (
@@ -233,6 +329,7 @@ export default function AdminPage() {
           <button className={section === "overview" ? "is-current" : ""} onClick={() => setSection("overview")}><Icon name="flower" size={17} /> Overview</button>
           <button className={section === "orders" ? "is-current" : ""} onClick={() => setSection("orders")}><Icon name="package" size={17} /> Orders <span>{openOrders}</span></button>
           <button className={section === "products" ? "is-current" : ""} onClick={() => setSection("products")}><Icon name="bag" size={17} /> Products</button>
+          <button className={section === "categories" ? "is-current" : ""} onClick={() => setSection("categories")}><Icon name="flower" size={17} /> Categories <span>{dashboard.categories.length}</span></button>
         </nav>
         <div className="admin-sidebar-bottom">
           <div className="admin-online"><i /> Store is online</div>
@@ -243,7 +340,7 @@ export default function AdminPage() {
 
       <main className="admin-main">
         <header className="admin-topbar">
-          <div><span className="admin-kicker">Store operations</span><strong>{section === "overview" ? "Overview" : section === "orders" ? "Orders" : "Products"}</strong></div>
+          <div><span className="admin-kicker">Store operations</span><strong>{section === "overview" ? "Overview" : section === "orders" ? "Orders" : section === "products" ? "Products" : "Categories"}</strong></div>
           <div className="admin-top-actions">
             <span className="admin-date">{new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span>
             <button className="admin-icon-button" aria-label="Refresh dashboard" disabled={refreshing} onClick={() => { setRefreshing(true); void loadDashboard(); }}><Icon name="refresh" size={17} /></button>
@@ -252,7 +349,7 @@ export default function AdminPage() {
         </header>
 
         <div className="admin-content">
-          {error && !selectedOrder && !productModalOpen && <p className="admin-alert admin-page-alert" role="alert">{error}</p>}
+          {error && !selectedOrder && !productModalOpen && !categoryModalOpen && <p className="admin-alert admin-page-alert" role="alert">{error}</p>}
           {section === "overview" && (
             <>
               <div className="admin-welcome">
@@ -315,7 +412,7 @@ export default function AdminPage() {
 
           {section === "products" && (
             <>
-              <div className="admin-page-heading"><div><span className="admin-kicker">CATALOGUE</span><h1>Products</h1><p>Add new products, update details and keep stock accurate.</p></div><button className="admin-primary-button" onClick={() => startProductEdit()}><Icon name="plus" size={16} /> Add product</button></div>
+              <div className="admin-page-heading"><div><span className="admin-kicker">CATALOGUE</span><h1>Products</h1><p>Add new products, update details and keep stock accurate.</p></div><div className="admin-catalogue-actions"><button className="admin-secondary-button" onClick={() => startCategoryEdit()}>Add category</button><button className="admin-primary-button" onClick={() => startProductEdit()}><Icon name="plus" size={16} /> Add product</button></div></div>
               <section className="admin-panel admin-products-panel">
                 <div className="admin-list-toolbar"><label className="admin-search"><Icon name="search" size={16} /><input value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="Find a product" /></label><span className="admin-result-count">{filteredProducts.length} products</span></div>
                 <div className="admin-product-grid">
@@ -327,6 +424,29 @@ export default function AdminPage() {
                     </div>
                   </article>)}
                   {!filteredProducts.length && <div className="admin-empty admin-product-empty">No products match your search.</div>}
+                </div>
+              </section>
+            </>
+          )}
+
+          {section === "categories" && (
+            <>
+              <div className="admin-page-heading">
+                <div><span className="admin-kicker">CATALOGUE</span><h1>Categories</h1><p>View and update the collections shown in your shop.</p></div>
+                <div className="admin-catalogue-actions"><button className="admin-primary-button" onClick={() => startCategoryEdit()}><Icon name="plus" size={16} /> Add category</button></div>
+              </div>
+              <section className="admin-panel admin-category-panel">
+                <div className="admin-category-grid">
+                  {dashboard.categories.map((category) => {
+                    const productCount = dashboard.products.filter((product) => product.category === category.slug).length;
+                    return                     <article className="admin-category-card" key={category.slug}>
+                      <div className="admin-category-photo"><Image src={category.image} alt={category.name} fill sizes="(max-width: 700px) 90vw, (max-width: 1100px) 45vw, 260px" /><span>{productCount} {productCount === 1 ? "product" : "products"}</span></div>
+                      <div className="admin-category-info"><h2>{category.name}</h2><p>{productCount ? "Manage the products assigned to this category." : "No products assigned yet."} · COD {category.codAvailable ? "available" : "unavailable"}</p>
+                        <div className="admin-category-actions"><button onClick={() => startCategoryEdit(category)}><Icon name="edit" size={14} /> Edit</button><button aria-label={`Delete ${category.name}`} disabled={Boolean(productCount) || dashboard.categories.length <= 1 || saving === category.slug} title={productCount ? "Reassign or remove its products before deleting" : dashboard.categories.length <= 1 ? "At least one category must remain" : "Delete category"} onClick={() => void removeCategory(category)}><Icon name="trash" size={14} /> Delete</button></div>
+                      </div>
+                    </article>;
+                  })}
+                  {!dashboard.categories.length && <div className="admin-empty">Add a category to organize your products.</div>}
                 </div>
               </section>
             </>
@@ -344,7 +464,7 @@ export default function AdminPage() {
           </div>
           <div className="admin-order-summary"><span>Subtotal <b>{money(selectedOrder.subtotal)}</b></span><span>Delivery <b>{selectedOrder.shipping ? money(selectedOrder.shipping) : "Free"}</b></span><strong>Total <b>{money(selectedOrder.total)}</b></strong></div>
           {error && <p className="admin-alert" role="alert">{error}</p>}
-          <div className="admin-order-modal-footer"><label>UPDATE STATUS<select className={`admin-status-select admin-status--${selectedOrder.status}`} value={selectedOrder.status} disabled={saving === selectedOrder.id} onChange={(event) => void updateOrder(selectedOrder.id, event.target.value as Status)}>{statuses.map((status) => <option value={status} key={status}>{statusLabel(status)}</option>)}</select></label><span>Cash on delivery · {date(selectedOrder.createdAt)}</span></div>
+          <div className="admin-order-modal-footer"><label>UPDATE STATUS<select className={`admin-status-select admin-status--${selectedOrder.status}`} value={selectedOrder.status} disabled={saving === selectedOrder.id} onChange={(event) => void updateOrder(selectedOrder.id, event.target.value as Status)}>{statuses.map((status) => <option value={status} key={status}>{statusLabel(status)}</option>)}</select></label><span>{paymentLabel(selectedOrder)} - {date(selectedOrder.createdAt)}</span></div>
         </section>
       </div>}
 
@@ -353,17 +473,33 @@ export default function AdminPage() {
           <div className="admin-modal-header"><div><span className="admin-kicker">{editingProduct ? "UPDATE CATALOGUE" : "NEW CATALOGUE ITEM"}</span><h2>{editingProduct ? "Edit product" : "Add a product"}</h2></div><button type="button" className="admin-icon-button" aria-label="Close product form" onClick={() => setProductModalOpen(false)}><Icon name="close" size={18} /></button></div>
           <div className="admin-product-form-grid">
             <label className="admin-field-wide">Product name<input required minLength={2} maxLength={160} value={productDraft.name} onChange={(event) => setProductDraft({ ...productDraft, name: event.target.value })} placeholder="e.g. Rose Gulkand Paan" /></label>
-            <label>Category<select value={productDraft.category} onChange={(event) => { const selected = categories.find((item) => item.slug === event.target.value); if (selected) setProductDraft({ ...productDraft, category: selected.slug, categoryLabel: selected.name }); }}>{categories.map((category) => <option key={category.slug} value={category.slug}>{category.name}</option>)}</select></label>
+            <label>Category<select required value={productDraft.category} onChange={(event) => { const selected = dashboard.categories.find((item) => item.slug === event.target.value); if (selected) setProductDraft({ ...productDraft, category: selected.slug, categoryLabel: selected.name }); }}>{dashboard.categories.map((category) => <option key={category.slug} value={category.slug}>{category.name}</option>)}</select></label>
             <label>Weight / pack<input required maxLength={80} value={productDraft.weight} onChange={(event) => setProductDraft({ ...productDraft, weight: event.target.value })} placeholder="Pack of 5" /></label>
             <label>Price (₹)<input type="number" min="1" max="100000" required value={productDraft.price} onChange={(event) => setProductDraft({ ...productDraft, price: Number(event.target.value) })} /></label>
             <label>Stock quantity<input type="number" min="0" max="100000" required value={productDraft.stock} onChange={(event) => setProductDraft({ ...productDraft, stock: Number(event.target.value) })} /></label>
-            <label className="admin-field-wide">Product photo<select value={productDraft.image} onChange={(event) => setProductDraft({ ...productDraft, image: event.target.value })}>{imageOptions.map((product) => <option key={product.image} value={product.image}>{product.name}</option>)}</select></label>
+            <label className="admin-field-wide">Product photo upload (PNG, JPEG or WebP; up to 5 MB)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setProductImageFile(event.target.files?.[0] ?? null)} />{productImageFile && <small>{productImageFile.name}</small>}</label>
+            {!productImageFile && <label className="admin-field-wide">Or use a supplied photo<select value={productDraft.image} onChange={(event) => setProductDraft({ ...productDraft, image: event.target.value })}>{imageOptions.map((product) => <option key={product.image} value={product.image}>{product.name}</option>)}</select></label>}
             <label className="admin-field-wide">Description<textarea required minLength={5} maxLength={2000} rows={3} value={productDraft.description} onChange={(event) => setProductDraft({ ...productDraft, description: event.target.value })} placeholder="Describe what makes this product special." /></label>
             <label className="admin-field-wide">Badge (optional)<input maxLength={100} value={productDraft.badge} onChange={(event) => setProductDraft({ ...productDraft, badge: event.target.value })} placeholder="Bestseller, Premium…" /></label>
             <label className="admin-featured-toggle"><input type="checkbox" checked={productDraft.featured} onChange={(event) => setProductDraft({ ...productDraft, featured: event.target.checked })} /><span>Feature this product in the shop</span></label>
+            <label className="admin-featured-toggle"><input type="checkbox" checked={productDraft.ageRestricted} onChange={(event) => setProductDraft({ ...productDraft, ageRestricted: event.target.checked })} /><span>Require age 18+ confirmation for this product</span></label>
+            <label className="admin-featured-toggle"><input type="checkbox" checked={productDraft.codAvailable} onChange={(event) => setProductDraft({ ...productDraft, codAvailable: event.target.checked })} /><span>Allow cash on delivery for this product</span></label>
           </div>
           {error && <p className="admin-alert" role="alert">{error}</p>}
           <div className="admin-modal-actions"><button type="button" className="admin-secondary-button" onClick={() => setProductModalOpen(false)}>Cancel</button><button className="admin-primary-button" disabled={saving === (editingProduct?.id || "new-product")}>{saving === (editingProduct?.id || "new-product") ? "Saving…" : editingProduct ? "Save changes" : "Add product"}</button></div>
+        </form>
+      </div>}
+      {categoryModalOpen && <div className="admin-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setCategoryModalOpen(false); }}>
+        <form className="admin-modal admin-category-modal" onSubmit={(event) => void saveCategory(event)}>
+          <div className="admin-modal-header"><div><span className="admin-kicker">CATALOGUE</span><h2>{editingCategory ? "Edit category" : "Add a category"}</h2></div><button type="button" className="admin-icon-button" aria-label="Close category form" onClick={() => setCategoryModalOpen(false)}><Icon name="close" size={18} /></button></div>
+          <div className="admin-product-form-grid">
+            <label className="admin-field-wide">Category name<input required minLength={2} maxLength={120} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="e.g. Festive specials" /></label>
+            <label className="admin-field-wide">Category image (PNG, JPEG or WebP; up to 5 MB)<input required={!editingCategory} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setCategoryImageFile(event.target.files?.[0] ?? null)} />{categoryImageFile && <small>{categoryImageFile.name}</small>}</label>
+            <label className="admin-featured-toggle"><input type="checkbox" checked={categoryCodAvailable} onChange={(event) => setCategoryCodAvailable(event.target.checked)} /><span>Allow cash on delivery for this category</span></label>
+            {editingCategory && !categoryImageFile && <div className="admin-category-current-image"><Image src={editingCategory.image} alt={`${editingCategory.name} category`} width={72} height={54} /><small>Current category image</small></div>}
+          </div>
+          {error && <p className="admin-alert" role="alert">{error}</p>}
+          <div className="admin-modal-actions"><button type="button" className="admin-secondary-button" onClick={() => setCategoryModalOpen(false)}>Cancel</button><button className="admin-primary-button" disabled={saving === (editingCategory?.slug || "new-category")}>{saving === (editingCategory?.slug || "new-category") ? "Saving…" : editingCategory ? "Save changes" : "Add category"}</button></div>
         </form>
       </div>}
     </div>

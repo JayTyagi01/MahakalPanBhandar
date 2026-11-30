@@ -1,3 +1,22 @@
+CREATE TABLE IF NOT EXISTS product_categories (
+  slug VARCHAR(100) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL UNIQUE,
+  image VARCHAR(255) NOT NULL,
+  image_data MEDIUMBLOB NULL,
+  image_mime_type VARCHAR(50) NULL,
+  cod_available TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO product_categories (slug, name, image, sort_order) VALUES
+  ('classic-paan','Classic Paan','/exported-images/cat-classic/cat-classic.webp',1),
+  ('special-paan','Special Paan','/exported-images/cat-special/cat-special.webp',2),
+  ('flavoured-paan','Flavoured Paan','/exported-images/cat-flavoured/cat-flavoured.webp',3),
+  ('mukhwas','Mouth Fresheners','/exported-images/cat-mukhwas/cat-mukhwas.webp',4),
+  ('accessories','Paan Accessories','/exported-images/cat-accessories/cat-accessories.webp',5),
+  ('gift-packs','Gift Packs','/exported-images/cat-gifts/cat-gifts.webp',6);
+
 CREATE TABLE IF NOT EXISTS products (
   id VARCHAR(100) PRIMARY KEY,
   slug VARCHAR(160) NOT NULL UNIQUE,
@@ -10,8 +29,15 @@ CREATE TABLE IF NOT EXISTS products (
   image VARCHAR(255) NOT NULL,
   badge VARCHAR(100) NULL,
   featured TINYINT(1) NOT NULL DEFAULT 0,
+  age_restricted TINYINT(1) NOT NULL DEFAULT 0,
+  cod_available TINYINT(1) NOT NULL DEFAULT 1,
+  image_data MEDIUMBLOB NULL,
+  image_mime_type VARCHAR(50) NULL,
   sort_order INT UNSIGNED NOT NULL DEFAULT 0,
   stock INT UNSIGNED NOT NULL DEFAULT 0,
+  INDEX idx_products_category (category),
+  CONSTRAINT fk_products_category FOREIGN KEY (category) REFERENCES product_categories(slug)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -34,11 +60,16 @@ CREATE TABLE IF NOT EXISTS orders (
   subtotal INT UNSIGNED NOT NULL,
   shipping INT UNSIGNED NOT NULL,
   total INT UNSIGNED NOT NULL,
-  payment_method ENUM('cod') NOT NULL DEFAULT 'cod',
+  payment_method ENUM('cod','razorpay','upi') NOT NULL DEFAULT 'cod',
+  payment_status ENUM('not_required','pending','paid','failed') NOT NULL DEFAULT 'not_required',
+  payment_provider ENUM('razorpay') NULL,
+  provider_order_id VARCHAR(100) NULL,
+  provider_payment_id VARCHAR(100) NULL,
   status ENUM('pending','confirmed','packed','shipped','delivered','cancelled') NOT NULL DEFAULT 'pending',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_orders_customer (customer_email, created_at),
   INDEX idx_orders_status (status, created_at),
+  INDEX idx_orders_provider_order (payment_provider, provider_order_id),
   CONSTRAINT fk_orders_customer FOREIGN KEY (customer_email) REFERENCES customers(email)
     ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -56,6 +87,42 @@ CREATE TABLE IF NOT EXISTS order_items (
   CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id)
     ON UPDATE CASCADE ON DELETE RESTRICT,
   INDEX idx_order_items_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS checkout_sessions (
+  id CHAR(36) PRIMARY KEY,
+  customer_email VARCHAR(254) NOT NULL,
+  customer_name VARCHAR(100) NOT NULL,
+  customer_phone VARCHAR(20) NOT NULL,
+  address VARCHAR(300) NOT NULL,
+  city VARCHAR(80) NOT NULL,
+  pincode CHAR(6) NOT NULL,
+  subtotal INT UNSIGNED NOT NULL,
+  shipping INT UNSIGNED NOT NULL,
+  total INT UNSIGNED NOT NULL,
+  payment_method ENUM('razorpay','upi') NOT NULL,
+  payment_provider ENUM('razorpay') NOT NULL DEFAULT 'razorpay',
+  provider_order_id VARCHAR(100) NULL UNIQUE,
+  provider_payment_id VARCHAR(100) NULL,
+  order_id VARCHAR(30) NULL UNIQUE,
+  status ENUM('pending','completed','failed') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_checkout_session_order FOREIGN KEY (order_id) REFERENCES orders(id)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  INDEX idx_checkout_sessions_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS checkout_session_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  checkout_session_id CHAR(36) NOT NULL,
+  product_id VARCHAR(100) NOT NULL,
+  product_name VARCHAR(160) NOT NULL,
+  product_image VARCHAR(255) NOT NULL,
+  quantity INT UNSIGNED NOT NULL,
+  unit_price INT UNSIGNED NOT NULL,
+  CONSTRAINT fk_checkout_session_items_session FOREIGN KEY (checkout_session_id) REFERENCES checkout_sessions(id)
+    ON DELETE CASCADE,
+  INDEX idx_checkout_session_items_session (checkout_session_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS email_verification_codes (

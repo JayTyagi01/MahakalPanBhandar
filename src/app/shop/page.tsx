@@ -1,9 +1,9 @@
-import { getProducts } from "@/lib/store";
+import { getCategories, getProducts } from "@/lib/store";
 import { ShopListing } from "@/components/shop-listing";
-import { categories } from "@/lib/catalog";
 
 export const dynamic = "force-dynamic";
 
 export default async function ShopPage() {
-  return <ShopListing products={await getProducts()} categories={categories} />;
+  const [products, categories] = await Promise.all([getProducts(), getCategories()]);
+  return <ShopListing products={products} categories={categories} />;
 }

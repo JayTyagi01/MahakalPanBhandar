@@ -29,6 +29,8 @@ export async function POST(request: Request) {
         createdAt: order.createdAt,
         items: order.items.map((item) => ({ name: item.name, quantity: item.quantity })),
         total: order.total,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus,
         city: order.customer.city,
         pincode: order.customer.pincode,
       },

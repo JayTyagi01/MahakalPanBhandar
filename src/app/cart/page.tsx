@@ -21,9 +21,9 @@ export default function CartPage() {
           <aside className="checkout-card cart-summary">
             <h2>A lovely little summary.</h2><p>Your choices, all together.</p>
             <div className="checkout-summary"><div><span>Subtotal · {cartCount} items</span><span>₹{cartTotal}</span></div><div><span>Delivery</span><span>{shipping ? `₹${shipping}` : "On us"}</span></div>{cartTotal < 499 && <small>Add ₹{499 - cartTotal} more for complimentary delivery.</small>}<div className="checkout-total"><strong>Total</strong><strong>₹{cartTotal + shipping}</strong></div></div>
-            <div className="cod-note"><Icon name="bag" size={20} /><div><strong>Cash on delivery</strong><small>Pay in cash when your order arrives.</small></div></div>
+            <div className="cod-note"><Icon name="bag" size={20} /><div><strong>Secure checkout</strong><small>Cash on delivery and configured online payment options are available at checkout.</small></div></div>
             <Link href="/checkout" className="button button--wine checkout-submit">Continue to checkout <Icon name="arrowUpRight" size={17} /></Link>
-            <small className="terms-note">No online payment needed. Pay when your order reaches you.</small>
+            <small className="terms-note">Choose an available payment method on the next step.</small>
           </aside>
         </div>
       )}

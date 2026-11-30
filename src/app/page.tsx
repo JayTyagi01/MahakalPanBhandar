@@ -1,14 +1,15 @@
 import Link from "next/link";
 import Image from "next/image";
 import { getProducts } from "@/lib/store";
-import { categories } from "@/lib/catalog";
+import { getCategories } from "@/lib/store";
 import { ProductCard, SectionTitle } from "@/components/storefront";
 import { Icon } from "@/components/ui-icon";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const products = (await getProducts()).filter((product) => product.featured);
+  const [allProducts, categories] = await Promise.all([getProducts(), getCategories()]);
+  const products = allProducts.filter((product) => product.featured);
   return (
     <>
       <section className="hero">
